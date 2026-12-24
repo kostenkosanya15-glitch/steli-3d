@@ -273,12 +273,13 @@ footer .wrap{display:flex;justify-content:space-between;align-items:center;gap:2
           <div class="lead rv" style="--d:300">
             <input id="name" autocomplete="name" placeholder="Ваше ім'я" aria-label="Ваше ім'я">
             <input id="phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="Телефон" aria-label="Телефон">
+            <input id="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
           </div>
           <button class="btn mag rv" style="--d:360" type="submit">Записатися на безкоштовний замір <span>→</span></button>
           <div class="err" id="err" role="alert"></div>
         </div>
         <div class="tg" id="tg">
-          <div class="cap">Так заявка прийде майстру в Telegram (у демо нікуди не надсилається):</div>
+          <div class="cap" id="tgCap">Так заявка прийде майстру в Telegram:</div>
           <div class="bubble" id="bubble"></div>
           <button type="button" class="again" id="again">Змінити розрахунок</button>
         </div>
@@ -306,6 +307,9 @@ footer .wrap{display:flex;justify-content:space-between;align-items:center;gap:2
 {
   const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
   try{if(!reduce&&window.Lenis){window.lenis=new Lenis({lerp:0.075,anchors:true,wheelMultiplier:0.9,autoRaf:false});window.lenis.stop()}}catch(e){}
+
+  // Заявки: адреса веб-застосунку Google Apps Script (tools/lead-crm). Порожньо = демо, нікуди не надсилається.
+  const LEAD_URL='https://script.google.com/macros/s/AKfycby_ZCOQ8EwyklEATkDK3Z5-mxvEvBsNTDrkzX8fbVYUdF-1CaZklYlgd8leDFHtkuOH/exec';
 
   // personal demo: ?n=<name>&c=<city>
   const q=new URLSearchParams(location.search);
@@ -373,9 +377,11 @@ footer .wrap{display:flex;justify-content:space-between;align-items:center;gap:2
   document.querySelectorAll('.ctr button').forEach(b=>b.addEventListener('click',()=>{
     const el=$(b.dataset.t);let v=num(b.dataset.t)+parseFloat(b.dataset.d);v=Math.max(parseFloat(el.min),Math.min(parseFloat(el.max),v));el.value=Math.round(v*10)/10;calc()}));
   ['len','wid','spots','lines'].forEach(id=>$(id).addEventListener('input',()=>{const el=$(id);if(num(id)>parseFloat(el.max))el.value=el.max;calc()}));
-  $('form').addEventListener('submit',e=>{
+  let sending=false;
+  $('form').addEventListener('submit',async e=>{
     e.preventDefault();
-    const name=$('name').value.trim(),ph=$('phone').value.replace(/[^\d+]/g,'');
+    if(sending)return;
+    const name=$('name').value.trim().slice(0,60),ph=$('phone').value.replace(/[^\d+]/g,'').slice(0,20);
     if(!name){$('err').textContent='Вкажіть, як до вас звертатися.';return}
     if(ph.replace(/\D/g,'').length<10){$('err').textContent='Перевірте номер: потрібно щонайменше 10 цифр.';return}
     $('err').textContent='';
@@ -385,6 +391,20 @@ footer .wrap{display:flex;justify-content:space-between;align-items:center;gap:2
     const b=document.createElement('b');b.textContent='Нова заявка на замір';bub.appendChild(b);
     bub.appendChild(document.createTextNode(name+', '+ph+'\nСтеля '+c1(cur.L)+' × '+c1(cur.W)+' м ('+c1(cur.A)+' м²), полотно '+film.short+(extra.length?'\n'+extra.join(', '):'')+'\nОрієнтовно: '+fmt(cur.tot)+' грн'));
     const tm=document.createElement('span');tm.className='tm';tm.textContent=hh;bub.appendChild(tm);
+    if(LEAD_URL){
+      if($('hp').value)return;
+      const btn=$('form').querySelector('button[type=submit]');
+      sending=true;btn.disabled=true;$('err').textContent='Надсилаємо…';
+      const data={name,phone:ph,size:c1(cur.L)+' × '+c1(cur.W)+' м',area:cur.A,film:film.short,spots:cur.s||0,lines:cur.ln||0,total:Math.round(cur.tot),page:location.href.slice(0,200)};
+      try{
+        await fetch(LEAD_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(data)});
+        $('err').textContent='';
+        $('tgCap').textContent='Заявку надіслано майстру. Він зателефонує вам найближчим часом:';
+      }catch(err){
+        $('err').textContent='Не вдалося надіслати. Перевірте інтернет і спробуйте ще раз.';
+        return;
+      }finally{sending=false;btn.disabled=false}
+    }
     $('leadBox').style.display='none';$('tg').classList.add('on');
   });
   $('again').addEventListener('click',()=>{$('tg').classList.remove('on');$('leadBox').style.display='';$('len').focus()});
